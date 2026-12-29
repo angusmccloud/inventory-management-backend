@@ -1,6 +1,6 @@
 /**
  * Lambda Warmup Orchestrator
- * 
+ *
  * Invoked by EventBridge on a schedule to keep all Lambda functions warm.
  * Invokes all functions asynchronously with a warmup event to initialize
  * execution contexts and reduce cold starts.
@@ -13,110 +13,151 @@ const lambda = new LambdaClient({});
 const STACK_NAME = process.env['STACK_NAME']!;
 const ENVIRONMENT = process.env['ENVIRONMENT']!;
 
-// List of all Lambda functions to warm up (without stack prefix)
+/**
+ * Warmup is a prod-only concern. The EventBridge schedule is already disabled
+ * outside prod, so this is a second, independent guard: it keeps a manual
+ * invoke - or an accidentally re-enabled rule - from warming a non-prod
+ * environment. Set from the template so flipping it needs no code change.
+ */
+const WARMUP_ENABLED = process.env['WARMUP_ENABLED'] === 'true';
+
+/**
+ * Functions named `${STACK_NAME}-<name>-${ENVIRONMENT}` in template.yaml.
+ *
+ * This list must stay in sync with template.yaml. `warmup.drift.test.ts` parses
+ * the template and fails the build if the two diverge, so a renamed or added
+ * function cannot silently stop being warmed the way it did previously.
+ *
+ * The orchestrator itself is intentionally absent - warming it would recurse.
+ */
 const FUNCTION_NAMES = [
-  'health-check',
-  'authorizer',
-  'create-family',
-  'list-user-families',
-  'get-family',
-  'update-family',
-  'create-inventory-item',
-  'list-inventory-items',
-  'get-inventory-item',
-  'update-inventory-item',
-  'adjust-inventory-quantity',
-  'archive-inventory-item',
-  'delete-inventory-item',
-  'list-notifications',
-  'acknowledge-notification',
-  'resolve-notification',
-  'list-shopping-list',
-  'add-to-shopping-list',
-  'get-shopping-list-item',
-  'update-shopping-list-item',
-  'update-shopping-list-item-status',
-  'remove-from-shopping-list',
-  'create-invitation',
-  'list-invitations',
-  'get-invitation',
-  'revoke-invitation',
   'accept-invitation',
-  'pending-invitations',
-  'respond-pending-invite',
-  'list-members',
-  'get-member',
-  'update-member',
-  'remove-member',
-  'list-storage-locations',
-  'create-storage-location',
-  'get-storage-location',
-  'update-storage-location',
-  'delete-storage-location',
-  'check-storage-location-name',
-  'list-stores',
-  'create-store',
-  'get-store',
-  'update-store',
-  'delete-store',
-  'check-store-name',
-  'create-suggestion',
-  'list-suggestions',
-  'get-suggestion',
+  'acknowledge-notification',
+  'add-to-shopping-list',
+  'adjust-inventory-quantity',
   'approve-suggestion',
-  'reject-suggestion',
-  'nfc-adjustment',
-  'list-item-nfc-urls',
+  'archive-inventory-item',
+  'authorizer',
+  'check-storage-location-name',
+  'check-store-name',
+  'contact-form',
+  'create-family',
+  'create-inventory-item',
+  'create-invitation',
   'create-nfc-url',
-  'rotate-nfc-url',
-  'list-family-nfc-urls',
-  'get-theme-preference',
-  'update-theme-preference',
-  'user-settings-me',
-  'user-settings-profile',
-  'user-settings-email-request',
-  'user-settings-email-confirm',
-  'user-settings-password',
-  'user-settings-delete-request',
-  'user-settings-delete-confirm',
-  // Dashboard functions (Feature 014)
-  'dashboard-public-access',
+  'create-storage-location',
+  'create-store',
+  'create-suggestion',
+  'dashboard-access',
   'dashboard-adjustment',
-  'dashboard-access-record',
-  'list-dashboards',
-  'create-dashboard',
-  'get-dashboard',
-  'update-dashboard',
-  'delete-dashboard',
-  'rotate-dashboard',
+  'dashboard-management',
+  'delete-inventory-item',
+  'delete-storage-location',
+  'delete-store',
+  'get-family',
+  'get-inventory-item',
+  'get-invitation',
+  'get-member',
+  'get-shopping-list-item',
+  'get-storage-location',
+  'get-store',
+  'get-suggestion',
+  'get-theme-preference',
+  'health',
+  'list-family-nfc-urls',
+  'list-inventory-items',
+  'list-invitations',
+  'list-item-nfc-urls',
+  'list-members',
+  'list-notifications',
+  'list-shopping-list',
+  'list-storage-locations',
+  'list-stores',
+  'list-suggestions',
+  'list-user-families',
+  'nfc-adjustment',
+  'pending-invitations',
+  'reject-suggestion',
+  'remove-from-shopping-list',
+  'remove-member',
+  'resend-invitation',
+  'resolve-notification',
+  'respond-pending-invite',
+  'revoke-invitation',
+  'rotate-nfc-url',
+  'update-family',
+  'update-inventory-item',
+  'update-member',
+  'update-shopping-list-item',
+  'update-shopping-list-status',
+  'update-storage-location',
+  'update-store',
+  'update-theme-preference',
+  'user-settings-delete-confirm',
+  'user-settings-delete-request',
+  'user-settings-email-confirm',
+  'user-settings-email-request',
+  'user-settings-me',
+  'user-settings-password',
+  'user-settings-profile',
 ];
 
 /**
- * Warmup event payload - recognized by all Lambda functions
+ * Notification functions are named `notif-<name>-${ENVIRONMENT}` with no stack
+ * prefix, so they need their own list and their own name construction.
+ *
+ * Only the request-serving ones are warmed. notif-imd, notif-daily and
+ * notif-weekly are EventBridge-only, so a cold start is never user-visible and
+ * warming them would gain nothing while adding a standing risk of firing a
+ * digest job if their warmup guard ever regressed.
  */
-const WARMUP_EVENT = {
-  source: 'warmup.orchestrator',
-  warmup: true,
-  timestamp: new Date().toISOString(),
-};
+const UNPREFIXED_FUNCTION_NAMES = ['notif-prefs', 'notif-queue-preview', 'notif-unsub'];
+
+/**
+ * Every function this orchestrator is responsible for warming, as fully
+ * qualified Lambda names.
+ */
+export function resolveTargets(stackName: string, environment: string): string[] {
+  return [
+    ...FUNCTION_NAMES.map((name) => `${stackName}-${name}-${environment}`),
+    ...UNPREFIXED_FUNCTION_NAMES.map((name) => `${name}-${environment}`),
+  ];
+}
 
 export const handler = async (event: EventBridgeEvent<string, unknown>): Promise<void> => {
+  if (!WARMUP_ENABLED) {
+    console.warn('Warmup is disabled in this environment - no functions invoked', {
+      environment: ENVIRONMENT,
+    });
+    return;
+  }
+
+  const targets = resolveTargets(STACK_NAME, ENVIRONMENT);
+
   console.log('Starting Lambda warmup orchestrator', {
     scheduledTime: event.time,
-    functionCount: FUNCTION_NAMES.length,
+    functionCount: targets.length,
   });
 
+  // Built per invocation so the timestamp reflects this run rather than the
+  // cold start that first loaded the module.
+  const warmupEvent = {
+    source: 'warmup.orchestrator',
+    warmup: true,
+    timestamp: new Date().toISOString(),
+  };
+
   const startTime = Date.now();
-  const invocations = FUNCTION_NAMES.map(async (functionName) => {
-    const fullFunctionName = `${STACK_NAME}-${functionName}-${ENVIRONMENT}`;
-    
+  const invocations = targets.map(async (fullFunctionName) => {
     try {
-      await lambda.send(new InvokeCommand({
-        FunctionName: fullFunctionName,
-        InvocationType: 'Event', // Asynchronous invocation - don't wait for response
-        Payload: Buffer.from(JSON.stringify(WARMUP_EVENT)),
-      }));
-      
+      await lambda.send(
+        new InvokeCommand({
+          FunctionName: fullFunctionName,
+          InvocationType: 'Event', // Asynchronous invocation - don't wait for response
+          Payload: Buffer.from(JSON.stringify(warmupEvent)),
+        })
+      );
+
       return { functionName: fullFunctionName, status: 'success' };
     } catch (error) {
       console.error(`Failed to warm up ${fullFunctionName}:`, error);
@@ -126,13 +167,13 @@ export const handler = async (event: EventBridgeEvent<string, unknown>): Promise
 
   // Wait for all invocations to complete
   const results = await Promise.all(invocations);
-  
-  const successCount = results.filter(r => r.status === 'success').length;
-  const failureCount = results.filter(r => r.status === 'failed').length;
+
+  const successCount = results.filter((r) => r.status === 'success').length;
+  const failureCount = results.filter((r) => r.status === 'failed').length;
   const duration = Date.now() - startTime;
 
   console.log('Warmup orchestrator completed', {
-    totalFunctions: FUNCTION_NAMES.length,
+    totalFunctions: targets.length,
     successful: successCount,
     failed: failureCount,
     durationMs: duration,
@@ -140,7 +181,7 @@ export const handler = async (event: EventBridgeEvent<string, unknown>): Promise
 
   // Log failures for monitoring
   if (failureCount > 0) {
-    const failures = results.filter(r => r.status === 'failed');
+    const failures = results.filter((r) => r.status === 'failed');
     console.error('Warmup failures:', failures);
   }
 };

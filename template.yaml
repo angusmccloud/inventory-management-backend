@@ -53,6 +53,8 @@ Parameters:
 
 Conditions:
   HasSESEmail: !Not [!Equals [!Ref SESFromEmail, ""]]
+  # Lambda warmup runs in prod only - dev intentionally stays cold to avoid cost
+  IsProd: !Equals [!Ref Environment, "prod"]
 
 Resources:
   ##########################################################################
@@ -2090,6 +2092,9 @@ Resources:
         Variables:
           STACK_NAME: !Ref AWS::StackName
           ENVIRONMENT: !Ref Environment
+          # Prod only. Second guard alongside the disabled schedule below, so a
+          # manual invoke in dev still warms nothing.
+          WARMUP_ENABLED: !If [IsProd, 'true', 'false']
 
   # IAM Policy to allow orchestrator to invoke other Lambdas
   WarmupOrchestratorInvokePolicy:
@@ -2104,6 +2109,8 @@ Resources:
               - lambda:InvokeFunction
             Resource:
               - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-*'
+              # Notification functions are not stack-name prefixed
+              - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:notif-*'
       Roles:
         - !Ref LambdaExecutionRole
 
@@ -2114,7 +2121,8 @@ Resources:
       Name: !Sub '${AWS::StackName}-lambda-warmup-${Environment}'
       Description: Scheduled rule to keep Lambda functions warm and reduce cold starts
       ScheduleExpression: rate(5 minutes)
-      State: ENABLED
+      # Prod only: dev is left cold so it accrues no warmup invocations
+      State: !If [IsProd, ENABLED, DISABLED]
       Targets:
         - Arn: !GetAtt WarmupOrchestratorFunction.Arn
           Id: WarmupOrchestratorTarget

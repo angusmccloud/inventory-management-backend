@@ -9,8 +9,14 @@ import { MemberModel } from '../../models/member';
 import { applyUnsubscribeAllEmail } from '../../services/notifications/defaults';
 import { successResponse, badRequestResponse, handleError } from '../../lib/response';
 import { createLambdaLogger } from '../../lib/logger';
+import { handleWarmup, warmupResponse } from '../../lib/warmup';
 
 export const handler: APIGatewayProxyHandler = async (event, context) => {
+  // Handle warmup events - exit early to avoid unnecessary processing
+  if (handleWarmup(event, context)) {
+    return warmupResponse();
+  }
+
   const logger = createLambdaLogger(context.awsRequestId);
 
   try {

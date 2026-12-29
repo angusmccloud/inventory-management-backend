@@ -23,12 +23,32 @@ export async function markDelivered(
 ) {
   const key = ledgerKey(channel, frequency, memberId);
   const now = sentAt || new Date().toISOString();
+  const itemKey = { PK: `FAMILY#${familyId}`, SK: `NOTIFICATION#${notificationId}` };
+
+  // DynamoDB cannot create an intermediate map as a side effect of setting a nested
+  // path, so `SET deliveryLedger.#key = ...` fails with "The document path provided
+  // in the update expression is invalid for update" whenever deliveryLedger is
+  // absent - which is always the case on the first delivery, since notifications are
+  // created without the attribute. Seed the map first, then write the entry.
+  // The two paths overlap, so they cannot be combined into a single expression.
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: itemKey,
+      UpdateExpression: 'SET #ledger = if_not_exists(#ledger, :empty)',
+      // Guards against UpdateItem silently upserting a stub notification if the
+      // item was deleted between being read and being marked as delivered.
+      ConditionExpression: 'attribute_exists(PK)',
+      ExpressionAttributeNames: { '#ledger': 'deliveryLedger' },
+      ExpressionAttributeValues: { ':empty': {} },
+    })
+  );
 
   const params: any = {
     TableName: TABLE_NAME,
-    Key: { PK: `FAMILY#${familyId}`, SK: `NOTIFICATION#${notificationId}` },
-    UpdateExpression: 'SET deliveryLedger.#key = :entry, updatedAt = :now',
-    ExpressionAttributeNames: { '#key': key },
+    Key: itemKey,
+    UpdateExpression: 'SET #ledger.#key = :entry, updatedAt = :now',
+    ExpressionAttributeNames: { '#ledger': 'deliveryLedger', '#key': key },
     ExpressionAttributeValues: { ':entry': { lastSentAt: now }, ':now': now },
     // ReturnValues typing in @aws-sdk/lib-dynamodb can be strict; cast to any for flexibility here
     ReturnValues: 'ALL_NEW' as any,
