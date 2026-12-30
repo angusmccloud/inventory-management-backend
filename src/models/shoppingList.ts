@@ -12,6 +12,7 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   ShoppingListItem,
   ShoppingListStatus,
+  ShoppingListRecipeRef,
   ShoppingListKeyBuilder,
   calculateTTL,
   CreateShoppingListItemRequest,
@@ -26,7 +27,12 @@ export class ShoppingListModel {
   static async create(
     familyId: string,
     addedBy: string,
-    data: CreateShoppingListItemRequest & { name: string; storeId?: string | null }
+    data: CreateShoppingListItemRequest & {
+      name: string;
+      storeId?: string | null;
+      recipes?: ShoppingListRecipeRef[];
+      appliedRequests?: string[];
+    }
   ): Promise<ShoppingListItem> {
     const shoppingItemId = uuidv4();
     const now = new Date().toISOString();
@@ -50,6 +56,8 @@ export class ShoppingListModel {
       quantity: data.quantity || null,
       unit: data.unit || null,
       notes: data.notes || null,
+      ...(data.recipes && { recipes: data.recipes }),
+      ...(data.appliedRequests && { appliedRequests: data.appliedRequests }),
       version: 1,
       ttl: null,
       addedBy,
@@ -105,6 +113,30 @@ export class ShoppingListModel {
     );
 
     return (result.Items as ShoppingListItem[]) || [];
+  }
+
+  /**
+   * List every pending item with a strongly consistent read, so that a caller
+   * merging amounts sees entries written a moment ago (018-recipes)
+   */
+  static async listPendingConsistent(familyId: string): Promise<ShoppingListItem[]> {
+    const items: ShoppingListItem[] = [];
+    let startKey: Record<string, unknown> | undefined;
+
+    do {
+      const result = await docClient.send(
+        new QueryCommand({
+          TableName: TABLE_NAME,
+          ...ShoppingListKeyBuilder.listAll(familyId),
+          ConsistentRead: true,
+          ExclusiveStartKey: startKey,
+        })
+      );
+      items.push(...((result.Items ?? []) as ShoppingListItem[]));
+      startKey = result.LastEvaluatedKey;
+    } while (startKey);
+
+    return items.filter((item) => item.status === 'pending');
   }
 
   /**
@@ -191,6 +223,8 @@ export class ShoppingListModel {
       quantity?: number | null;
       unit?: string | null;
       notes?: string | null;
+      recipes?: ShoppingListRecipeRef[];
+      appliedRequests?: string[];
     }
   ): Promise<ShoppingListItem> {
     const now = new Date().toISOString();
@@ -238,6 +272,16 @@ export class ShoppingListModel {
     if (updates.notes !== undefined) {
       updateParts.push('notes = :notes');
       expressionValues[':notes'] = updates.notes;
+    }
+
+    if (updates.recipes !== undefined) {
+      updateParts.push('recipes = :recipes');
+      expressionValues[':recipes'] = updates.recipes;
+    }
+
+    if (updates.appliedRequests !== undefined) {
+      updateParts.push('appliedRequests = :appliedRequests');
+      expressionValues[':appliedRequests'] = updates.appliedRequests;
     }
 
     // Always update version and updatedAt

@@ -380,6 +380,31 @@ export const KeyBuilder = {
     GSI2PK: `FAMILY#${familyId}#SUGGESTIONS`,
     GSI2SK: `STATUS#${status}#CREATED#${createdAt}`,
   }),
+
+  recipe: (familyId: string, recipeId: string) => ({
+    PK: `FAMILY#${familyId}`,
+    SK: `RECIPE#${recipeId}`,
+  }),
+
+  recipeShare: (shareId: string) => ({
+    PK: `RECIPE_SHARE#${shareId}`,
+    SK: `RECIPE_SHARE#${shareId}`,
+  }),
+
+  recipeLabels: (familyId: string) => ({
+    PK: `FAMILY#${familyId}`,
+    SK: 'RECIPE_LABELS',
+  }),
+
+  memberRecipeImports: (memberId: string, day: string) => ({
+    PK: `MEMBER#${memberId}`,
+    SK: `RECIPE_IMPORTS#${day}`,
+  }),
+
+  familyRecipeImports: (familyId: string, day: string) => ({
+    PK: `FAMILY#${familyId}`,
+    SK: `RECIPE_IMPORTS#${day}`,
+  }),
 };
 
 /**
@@ -444,6 +469,15 @@ export interface ShoppingListItemInput {
  * Query pattern helpers
  */
 export const QueryPatterns = {
+  // Get all recipes of a family
+  listRecipes: (familyId: string) => ({
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :sk)',
+    ExpressionAttributeValues: {
+      ':pk': `FAMILY#${familyId}`,
+      ':sk': 'RECIPE#',
+    },
+  }),
+
   // Get all members of a family
   listMembers: (familyId: string) => ({
     KeyConditionExpression: 'PK = :pk AND begins_with(SK, :sk)',

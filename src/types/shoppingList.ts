@@ -14,6 +14,14 @@ import { z } from 'zod';
 export type ShoppingListStatus = 'pending' | 'purchased';
 
 /**
+ * Reference to a recipe that needs a shopping list item
+ */
+export interface ShoppingListRecipeRef {
+  recipeId: string;
+  title: string;
+}
+
+/**
  * Extended ShoppingListItem Entity - Items to purchase
  * 
  * Extends the base entity with version (optimistic locking) and ttl (auto-cleanup)
@@ -29,9 +37,14 @@ export interface ShoppingListItem {
   storeId: string | null; // UUID of Store (null for unassigned)
   storeName?: string | null; // Denormalized store name (for display)
   status: ShoppingListStatus; // Purchase status
-  quantity: number | null; // Optional quantity to purchase (integer > 0)
+  quantity: number | null; // Optional quantity to purchase (> 0, may be a fraction)
   unit: string | null; // Optional unit of measurement (e.g., "oz", "lbs", "count")
   notes: string | null; // Optional notes (0-500 characters)
+
+  // Recipes this item was added for (018-recipes)
+  recipes?: ShoppingListRecipeRef[];
+  // Recent "add from recipe" requests already applied, so that a retry is safe. Internal.
+  appliedRequests?: string[];
   
   // Concurrency control (NEW in 002-shopping-lists)
   version: number; // Optimistic locking version (starts at 1)
@@ -62,7 +75,7 @@ export const ShoppingListItemSchema = z.object({
   name: z.string().min(1).max(100),
   storeId: z.string().uuid().nullable(),
   status: z.enum(['pending', 'purchased']),
-  quantity: z.number().int().positive().nullable(),
+  quantity: z.number().finite().positive().nullable(),
   unit: z.string().max(50).nullable(),
   notes: z.string().max(500).nullable(),
   version: z.number().int().min(1),
@@ -84,7 +97,7 @@ export const CreateShoppingListItemSchema = z.object({
   itemId: z.string().uuid().nullable().optional(),
   name: z.string().min(1).max(100).optional(),
   storeId: z.string().uuid().nullable().optional(),
-  quantity: z.number().int().positive().nullable().optional(),
+  quantity: z.number().finite().positive().nullable().optional(),
   unit: z.string().max(50).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
   force: z.boolean().optional().default(false),
@@ -101,7 +114,7 @@ export type CreateShoppingListItemRequest = z.infer<typeof CreateShoppingListIte
 export const UpdateShoppingListItemSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   storeId: z.string().uuid().nullable().optional(),
-  quantity: z.number().int().positive().nullable().optional(),
+  quantity: z.number().finite().positive().nullable().optional(),
   unit: z.string().max(50).nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
   version: z.number().int().min(1), // Required for optimistic locking

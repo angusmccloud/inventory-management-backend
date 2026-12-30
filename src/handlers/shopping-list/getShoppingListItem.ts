@@ -14,6 +14,7 @@ import {
 } from '../../lib/response';
 import { createLambdaLogger, logLambdaInvocation, logLambdaCompletion } from '../../lib/logger';
 import { getUserContext, requireFamilyAccess } from '../../lib/auth';
+import { toShoppingListResponse } from '../../lib/shoppingListResponse';
 import { handleWarmup, warmupResponse } from '../../lib/warmup.js';
 
 /**
@@ -54,7 +55,7 @@ export const handler: APIGatewayProxyHandler = async (event, context) => {
 
     logLambdaCompletion('getShoppingListItem', Date.now() - startTime, context.awsRequestId);
 
-    return okResponse(item);
+    return okResponse(toShoppingListResponse(item));
   } catch (error) {
     logger.error('Failed to get shopping list item', error as Error);
     return handleError(error);

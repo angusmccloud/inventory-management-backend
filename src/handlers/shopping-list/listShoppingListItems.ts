@@ -15,6 +15,7 @@ import {
 } from '../../lib/response';
 import { createLambdaLogger, logLambdaInvocation, logLambdaCompletion } from '../../lib/logger';
 import { getUserContext, requireFamilyAccess } from '../../lib/auth';
+import { toShoppingListResponse } from '../../lib/shoppingListResponse';
 import { handleWarmup, warmupResponse } from '../../lib/warmup.js';
 
 /**
@@ -78,7 +79,7 @@ export const handler: APIGatewayProxyHandler = async (event, context) => {
 
     // Add storeName and inventoryNotes to each item
     const itemsWithStoreNames = items.map(item => ({
-      ...item,
+      ...toShoppingListResponse(item),
       storeName: item.storeId ? storeMap.get(item.storeId) || null : null,
       inventoryNotes: item.itemId ? (inventoryMap.get(item.itemId)?.notes || null) : null,
     }));
