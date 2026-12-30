@@ -82,6 +82,24 @@ describe('RecipeImportService', () => {
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain('secret');
   });
 
+  it.each([
+    ['Soup (Serves 4, or more)', 4, 4],
+    ['Servings: 4', 4, 4],
+    ['Yield: 4 servings', 4, 4],
+    ['Serves 4-6', 6, 6],
+    ['4 to 6 servings', 4, 4],
+    ['a 4-serving meal', 4, 4],
+    ['Dinner for 2 people', 2, 2],
+    ['Scrape into 2 large serving bowls', 2, null],
+    ['Scrape into 2 serving bowls', 2, null],
+    ['Serves 40', 4, null],
+    ['2 eggs', 2, null],
+  ])('for "%s", a count of %d becomes %p', async (text, servings, expected) => {
+    reply({ servings });
+    const recipe = await RecipeImportService.import('family-1', 'member-1', text);
+    expect(recipe?.servings).toBe(expected);
+  });
+
   it('returns null when there is no recipe', async () => {
     reply({ isRecipe: false, ingredients: [], steps: [] });
     await expect(run()).resolves.toBeNull();

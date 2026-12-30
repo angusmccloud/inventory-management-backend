@@ -34,7 +34,7 @@ Rules:
 - name is what a shopper would look for. Preparation, size, brand details and other remarks go in note, in the text's words.
 - group is the section heading above the ingredient, such as "Sauce", without a trailing colon. It is null when there is no section heading. The word "Ingredients" is not a section heading.
 - steps: copy the wording exactly, in order, without step numbers. A short step title goes in heading.
-- servings: only if stated, else null. If several values are given use the main one.
+- servings: only if the text says how many people it serves, else null. Never work it out from anything else, such as the number of bowls. If several values are given use the main one.
 - title: from the text. If absent, suggest a short one and set titleIsSuggested.
 - If the text is not a recipe set isRecipe false, title null and leave the lists empty.`;
 
@@ -47,7 +47,7 @@ const extract = async (text: string): Promise<ExtractedRecipe> => {
       modelId: process.env['RECIPE_IMPORT_MODEL_ID'],
       system: [{ text: INSTRUCTIONS }],
       messages: [{ role: 'user', content: [{ text: `<pasted_text>\n${text}\n</pasted_text>` }] }],
-      inferenceConfig: { maxTokens: 8000, temperature: 0 },
+      inferenceConfig: { maxTokens: 8000 },
       outputConfig: {
         textFormat: {
           type: 'json_schema',
@@ -76,11 +76,22 @@ const amountText = ({ quantity, quantityMax, unit }: ExtractedAmount): string =>
   return [isRange ? `${quantity}-${quantityMax}` : quantity, unit].filter(Boolean).join(' ');
 };
 
-const toImportedRecipe = (recipe: ExtractedRecipe): ImportedRecipe => ({
+/** Models guess a count from hints such as "2 serving bowls", so check that the text states it. */
+const statesServings = (text: string, servings: number): boolean =>
+  new RegExp(
+    `\\b(serves|serving|servings|feeds|makes|yields?)( size)?\\W{0,3}((about|up to|\\d+ ?(-|–|to)) ?)?${servings}\\b` +
+      `|\\b${servings}( ?(-|–|to) ?\\d+)?[ -](servings?\\b(?! \\w*(bowl|plate|dish|platter|spoon))|people|persons|portions)`,
+    'i'
+  ).test(text);
+
+const toImportedRecipe = (recipe: ExtractedRecipe, text: string): ImportedRecipe => ({
   title: recipe.title,
   titleIsSuggested: recipe.titleIsSuggested,
   servings:
-    recipe.servings && Number.isInteger(recipe.servings) && recipe.servings > 0
+    recipe.servings &&
+    Number.isInteger(recipe.servings) &&
+    recipe.servings > 0 &&
+    statesServings(text, recipe.servings)
       ? recipe.servings
       : null,
   ingredients: recipe.ingredients
@@ -115,7 +126,7 @@ export class RecipeImportService {
     } catch (error) {
       throw new ImportUnavailableError(error);
     }
-    const recipe = toImportedRecipe(extracted);
+    const recipe = toImportedRecipe(extracted, text);
     return extracted.isRecipe && recipe.ingredients.length > 0 ? recipe : null;
   }
 }

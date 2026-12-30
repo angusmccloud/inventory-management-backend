@@ -53,8 +53,8 @@ Parameters:
 
   RecipeImportModelId:
     Type: String
-    Default: ""
-    Description: Bedrock model that reads pasted recipes. It must support JSON schema output. Import is off while this is empty
+    Default: "us.anthropic.claude-sonnet-4-6"
+    Description: Bedrock model or inference profile that reads pasted recipes. It must support JSON schema output. Import is off while this is empty
 
 Conditions:
   HasSESEmail: !Not [!Equals [!Ref SESFromEmail, ""]]
