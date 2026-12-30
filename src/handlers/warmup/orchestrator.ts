@@ -77,6 +77,8 @@ const FUNCTION_NAMES = [
   'list-user-families',
   'nfc-adjustment',
   'pending-invitations',
+  'recipe-access',
+  'recipe-management',
   'reject-suggestion',
   'remove-from-shopping-list',
   'remove-member',

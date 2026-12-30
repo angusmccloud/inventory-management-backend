@@ -2075,6 +2075,112 @@ Resources:
               Authorizer: NONE
 
   ##########################################################################
+  #  Recipes (Feature 018)
+  ##########################################################################
+
+  # /families/{familyId}/recipes - Recipes, sharing and adding to the shopping list
+  RecipeManagementFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-recipe-management-${Environment}'
+      CodeUri: dist/
+      Handler: handlers/recipes/recipeHandler.handler
+      Description: Family recipes (members read and share, admins manage)
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Events:
+        ListRecipesApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        CreateRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        GetRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        UpdateRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        DeleteRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        ShareRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}/share
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        StopSharingRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}/share
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+        ReviewRecipeShoppingApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}/shopping
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        AddRecipeToShoppingApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/{recipeId}/shopping
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+
+  # GET /r/{shareId} - Shared recipe (unauthenticated)
+  RecipeAccessFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-recipe-access-${Environment}'
+      CodeUri: dist/
+      Handler: handlers/recipes/recipeAccessHandler.handler
+      Description: Public recipe viewing by share link (no auth required)
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Events:
+        GetSharedRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /r/{shareId}
+            Method: GET
+            Auth:
+              Authorizer: NONE
+
+  ##########################################################################
   #  Lambda Warmup - Orchestrator Pattern
   ##########################################################################
 
