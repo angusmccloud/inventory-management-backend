@@ -18,12 +18,16 @@ import {
   noContentResponse,
   notFoundResponse,
   okResponse,
+  serviceUnavailableResponse,
+  tooManyRequestsResponse,
   unauthorizedResponse,
   validationErrorResponse,
 } from '../../lib/response';
 import { handleWarmup, warmupResponse } from '../../lib/warmup';
 import { MemberModel } from '../../models/member';
 import { RecipeChangedError } from '../../models/recipe';
+import { ImportLimitError } from '../../models/recipeImportUsage';
+import { ImportUnavailableError, RecipeImportService } from '../../services/recipeImportService';
 import { RecipeNotFoundError, RecipeService } from '../../services/recipeService';
 import { RecipeShoppingService } from '../../services/recipeShoppingService';
 import {
@@ -32,6 +36,7 @@ import {
   RecipeScaleSchema,
   UpdateRecipeSchema,
 } from '../../types/recipe';
+import { ImportRecipeSchema } from '../../types/recipeImport';
 
 interface RouteRequest {
   event: APIGatewayProxyEvent;
@@ -70,6 +75,13 @@ const ROUTES: Record<string, Route> = {
     run: async ({ event, familyId, memberId }) => {
       const content = CreateRecipeSchema.parse(parseBody(event));
       return createdResponse(await RecipeService.create(familyId, memberId, content));
+    },
+  },
+  [`POST ${COLLECTION}/import`]: {
+    adminOnly: true,
+    run: async ({ event, familyId, memberId }) => {
+      const { text } = ImportRecipeSchema.parse(parseBody(event));
+      return okResponse({ recipe: await RecipeImportService.import(familyId, memberId, text) });
     },
   },
   [`GET ${RECIPE}`]: {
@@ -187,6 +199,17 @@ export const handler = async (
     }
     if (error instanceof RecipeChangedError) {
       return conflictResponse('This recipe was changed by someone else. Reload it and try again.');
+    }
+    if (error instanceof ImportLimitError) {
+      return tooManyRequestsResponse("You've reached today's limit for importing recipes.", {
+        resetsAt: error.resetsAt,
+      });
+    }
+    if (error instanceof ImportUnavailableError) {
+      logger.error('Recipe import failed', error.cause as Error);
+      return serviceUnavailableResponse(
+        "We couldn't read the recipe just now. Try again, or type it in below."
+      );
     }
     logger.error('Recipe request failed', error as Error);
     return internalServerErrorResponse('Something went wrong. Please try again.');

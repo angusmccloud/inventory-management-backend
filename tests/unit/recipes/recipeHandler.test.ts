@@ -19,6 +19,11 @@ jest.mock('../../../src/services/recipeShoppingService', () => ({
   RecipeShoppingService: { review: jest.fn(), add: jest.fn() },
 }));
 
+jest.mock('../../../src/services/recipeImportService', () => {
+  class ImportUnavailableError extends Error {}
+  return { ImportUnavailableError, RecipeImportService: { import: jest.fn() } };
+});
+
 import { APIGatewayProxyEvent, Context } from 'aws-lambda';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -26,6 +31,8 @@ import { handler as publicHandler } from '../../../src/handlers/recipes/recipeAc
 import { handler } from '../../../src/handlers/recipes/recipeHandler';
 import { MemberModel } from '../../../src/models/member';
 import { RecipeChangedError } from '../../../src/models/recipe';
+import { ImportLimitError } from '../../../src/models/recipeImportUsage';
+import { ImportUnavailableError, RecipeImportService } from '../../../src/services/recipeImportService';
 import { RecipeNotFoundError, RecipeService } from '../../../src/services/recipeService';
 import { RecipeShoppingService } from '../../../src/services/recipeShoppingService';
 
@@ -57,6 +64,7 @@ const signInAs = (role: string | null, status = 'active'): void => {
 };
 
 const ADMIN_ONLY: [string, string][] = [
+  ['POST', `${BASE}/import`],
   ['POST', BASE],
   ['PUT', `${BASE}/{recipeId}`],
   ['DELETE', `${BASE}/{recipeId}`],
@@ -156,6 +164,40 @@ describe('recipe requests', () => {
       (match) => `${match[2]} ${match[1]}`
     );
     expect(declared.sort()).toEqual([...ADMIN_ONLY, ...MEMBERS].map((r) => r.join(' ')).sort());
+  });
+});
+
+describe('recipe import', () => {
+  const paste = (text: string) => send('POST', `${BASE}/import`, { text });
+  beforeEach(() => signInAs('admin'));
+
+  it('returns the recipe without saving it', async () => {
+    (RecipeImportService.import as jest.Mock).mockResolvedValue({ title: 'Soup' });
+    const response = await paste('Soup');
+    expect(JSON.parse(response.body).data).toEqual({ recipe: { title: 'Soup' } });
+    expect(RecipeService.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['  ', 'a'.repeat(15001)])('rejects blank or very long text', async (text) => {
+    expect((await paste(text)).statusCode).toBe(400);
+    expect(RecipeImportService.import).not.toHaveBeenCalled();
+  });
+
+  it('says when importing opens again', async () => {
+    const resetsAt = '2026-12-31T00:00:00.000Z';
+    (RecipeImportService.import as jest.Mock).mockRejectedValue(new ImportLimitError(resetsAt));
+    const response = await paste('Soup');
+    expect(response.statusCode).toBe(429);
+    expect(JSON.parse(response.body).error.details).toEqual({ resetsAt });
+  });
+
+  it('reports an outage without details', async () => {
+    (RecipeImportService.import as jest.Mock).mockRejectedValue(
+      new ImportUnavailableError(new Error('secret'))
+    );
+    const response = await paste('Soup');
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toContain('secret');
   });
 });
 

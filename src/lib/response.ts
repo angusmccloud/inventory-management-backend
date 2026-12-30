@@ -264,6 +264,25 @@ export const conflictResponse = (
 };
 
 /**
+ * Too many requests error response with 429 status
+ */
+export const tooManyRequestsResponse = (
+  message: string,
+  details?: unknown
+): APIGatewayProxyResult => {
+  const body: ErrorResponse = { error: { code: 'TOO_MANY_REQUESTS', message, details } };
+  return createResponse(429, body);
+};
+
+/**
+ * Service unavailable error response with 503 status
+ */
+export const serviceUnavailableResponse = (message: string): APIGatewayProxyResult => {
+  const body: ErrorResponse = { error: { code: 'SERVICE_UNAVAILABLE', message } };
+  return createResponse(503, body);
+};
+
+/**
  * Internal server error response with 500 status
  */
 export const internalServerErrorResponse = (

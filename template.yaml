@@ -51,6 +51,11 @@ Parameters:
     Default: "http://localhost:3000"
     Description: Frontend application URL for invitation links
 
+  RecipeImportModelId:
+    Type: String
+    Default: ""
+    Description: Bedrock model that reads pasted recipes. It must support JSON schema output. Import is off while this is empty
+
 Conditions:
   HasSESEmail: !Not [!Equals [!Ref SESFromEmail, ""]]
   # Lambda warmup runs in prod only - dev intentionally stays cold to avoid cost
@@ -323,6 +328,16 @@ Resources:
                 Action:
                   - 'secretsmanager:GetSecretValue'
                 Resource: !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:/inventory-mgmt/${Environment}/invitation-hmac-secret-*'
+        - PolicyName: BedrockInvokeAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - 'bedrock:InvokeModel'
+                Resource:
+                  - 'arn:aws:bedrock:*::foundation-model/*'
+                  - !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*'
         - PolicyName: SSMParameterAccess
           PolicyDocument:
             Version: '2012-10-17'
@@ -2087,6 +2102,9 @@ Resources:
       Handler: handlers/recipes/recipeHandler.handler
       Description: Family recipes (members read and share, admins manage)
       Role: !GetAtt LambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          RECIPE_IMPORT_MODEL_ID: !Ref RecipeImportModelId
       Events:
         ListRecipesApi:
           Type: Api
@@ -2101,6 +2119,14 @@ Resources:
           Properties:
             RestApiId: !Ref InventoryApi
             Path: /families/{familyId}/recipes
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        ImportRecipeApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipes/import
             Method: POST
             Auth:
               Authorizer: CognitoAuthorizer

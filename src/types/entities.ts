@@ -390,6 +390,16 @@ export const KeyBuilder = {
     PK: `RECIPE_SHARE#${shareId}`,
     SK: `RECIPE_SHARE#${shareId}`,
   }),
+
+  memberRecipeImports: (memberId: string, day: string) => ({
+    PK: `MEMBER#${memberId}`,
+    SK: `RECIPE_IMPORTS#${day}`,
+  }),
+
+  familyRecipeImports: (familyId: string, day: string) => ({
+    PK: `FAMILY#${familyId}`,
+    SK: `RECIPE_IMPORTS#${day}`,
+  }),
 };
 
 /**
