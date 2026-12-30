@@ -6,6 +6,7 @@
 
 import { RecipeChangedError, RecipeModel } from '../models/recipe';
 import { generateShareId, isValidShareId } from '../lib/shareId';
+import { RecipeLabelService } from './recipeLabelService';
 import {
   PublicRecipe,
   Recipe,
@@ -37,8 +38,9 @@ export class RecipeService {
     return recipe;
   }
 
-  static create(familyId: string, memberId: string, content: RecipeContent): Promise<Recipe> {
-    return RecipeModel.create(familyId, memberId, content);
+  static async create(familyId: string, memberId: string, content: RecipeContent): Promise<Recipe> {
+    const known = await RecipeLabelService.keepKnown(familyId, content);
+    return RecipeModel.create(familyId, memberId, known);
   }
 
   static async update(
@@ -49,7 +51,8 @@ export class RecipeService {
   ): Promise<Recipe> {
     await this.get(familyId, recipeId);
     const { version, ...content } = request;
-    return RecipeModel.update(familyId, recipeId, memberId, version, content);
+    const known = await RecipeLabelService.keepKnown(familyId, content);
+    return RecipeModel.update(familyId, recipeId, memberId, version, known);
   }
 
   static async delete(familyId: string, recipeId: string): Promise<void> {

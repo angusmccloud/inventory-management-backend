@@ -28,9 +28,16 @@ const isConditionFailure = (error: unknown): boolean =>
   error instanceof Error &&
   ['ConditionalCheckFailedException', 'TransactionCanceledException'].includes(error.name);
 
+/** Recipes saved before categories and tags existed have neither field. */
+const withLabels = <T extends { categoryId?: string | null; tagIds?: string[] }>(recipe: T) => ({
+  ...recipe,
+  categoryId: recipe.categoryId ?? null,
+  tagIds: recipe.tagIds ?? [],
+});
+
 const toRecipe = (entity: RecipeEntity): Recipe => {
   const { PK: _pk, SK: _sk, entityType: _type, ...recipe } = entity;
-  return { ...recipe, shareId: recipe.shareId ?? null };
+  return { ...withLabels(recipe), shareId: recipe.shareId ?? null };
 };
 
 export class RecipeModel {
@@ -75,11 +82,12 @@ export class RecipeModel {
         new QueryCommand({
           TableName: getTableName(),
           ...QueryPatterns.listRecipes(familyId),
-          ProjectionExpression: 'recipeId, title, description, servings, updatedAt',
+          ProjectionExpression:
+            'recipeId, title, description, servings, categoryId, tagIds, updatedAt',
           ExclusiveStartKey: startKey,
         })
       );
-      summaries.push(...((result.Items ?? []) as RecipeSummary[]));
+      summaries.push(...((result.Items ?? []) as RecipeSummary[]).map(withLabels));
       startKey = result.LastEvaluatedKey;
     } while (startKey);
 
@@ -101,7 +109,8 @@ export class RecipeModel {
           Key: KeyBuilder.recipe(familyId, recipeId),
           UpdateExpression:
             'SET title = :title, description = :description, servings = :servings, ' +
-            'ingredients = :ingredients, steps = :steps, updatedBy = :memberId, ' +
+            'ingredients = :ingredients, steps = :steps, categoryId = :categoryId, ' +
+            'tagIds = :tagIds, updatedBy = :memberId, ' +
             'updatedAt = :now, version = version + :one',
           ConditionExpression: 'version = :expectedVersion',
           ExpressionAttributeValues: {
@@ -110,6 +119,8 @@ export class RecipeModel {
             ':servings': content.servings,
             ':ingredients': content.ingredients,
             ':steps': content.steps,
+            ':categoryId': content.categoryId,
+            ':tagIds': content.tagIds,
             ':memberId': memberId,
             ':now': new Date().toISOString(),
             ':one': 1,

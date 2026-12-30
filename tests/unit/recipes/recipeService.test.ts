@@ -28,6 +28,8 @@ const recipe = {
   servings: 4,
   ingredients: [],
   steps: [],
+  categoryId: 'category-1',
+  tagIds: ['tag-1'],
   shareId: SHARE_ID,
   version: 1,
   createdBy: 'member-1',

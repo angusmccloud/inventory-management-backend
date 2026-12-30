@@ -50,6 +50,16 @@ export const CreateRecipeSchema = z.object({
     .transform((value) => value ?? null),
   ingredients: z.array(RecipeIngredientSchema).min(1).max(100),
   steps: z.array(RecipeStepSchema).min(1).max(60),
+  categoryId: z
+    .string()
+    .uuid()
+    .nullish()
+    .transform((value) => value ?? null),
+  tagIds: z
+    .array(z.string().uuid())
+    .max(100)
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
 });
 
 export const UpdateRecipeSchema = CreateRecipeSchema.extend({
@@ -94,11 +104,13 @@ export interface RecipeSummary {
   title: string;
   description: string | null;
   servings: number | null;
+  categoryId: string | null;
+  tagIds: string[];
   updatedAt: string;
 }
 
 /** The only fields that a public link may reveal. */
-export type PublicRecipe = RecipeContent;
+export type PublicRecipe = Omit<RecipeContent, 'categoryId' | 'tagIds'>;
 
 export interface RecipeShare {
   PK: string;

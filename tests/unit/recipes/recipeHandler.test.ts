@@ -24,6 +24,21 @@ jest.mock('../../../src/services/recipeImportService', () => {
   return { ImportUnavailableError, RecipeImportService: { import: jest.fn() } };
 });
 
+jest.mock('../../../src/services/recipeLabelService', () => {
+  class RecipeLabelNotFoundError extends Error {}
+  class RecipeLabelRejectedError extends Error {}
+  return {
+    RecipeLabelNotFoundError,
+    RecipeLabelRejectedError,
+    RecipeLabelService: {
+      list: jest.fn(),
+      create: jest.fn(),
+      rename: jest.fn(),
+      delete: jest.fn(),
+    },
+  };
+});
+
 import { APIGatewayProxyEvent, Context } from 'aws-lambda';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -33,10 +48,17 @@ import { MemberModel } from '../../../src/models/member';
 import { RecipeChangedError } from '../../../src/models/recipe';
 import { ImportLimitError } from '../../../src/models/recipeImportUsage';
 import { ImportUnavailableError, RecipeImportService } from '../../../src/services/recipeImportService';
+import {
+  RecipeLabelNotFoundError,
+  RecipeLabelRejectedError,
+  RecipeLabelService,
+} from '../../../src/services/recipeLabelService';
 import { RecipeNotFoundError, RecipeService } from '../../../src/services/recipeService';
 import { RecipeShoppingService } from '../../../src/services/recipeShoppingService';
 
 const BASE = '/families/{familyId}/recipes';
+const LABELS = '/families/{familyId}/recipe-labels';
+const CATEGORY_ID = '44444444-4444-4444-8444-444444444444';
 const context = { awsRequestId: 'request-1' } as Context;
 const token = `x.${Buffer.from(JSON.stringify({ sub: 'member-1', email: 'a@b.co' })).toString('base64')}.x`;
 const recipeBody = {
@@ -52,7 +74,7 @@ const send = (method: string, resource: string, body?: unknown, query = {}, sign
       httpMethod: method,
       resource,
       headers: signedIn ? { Authorization: `Bearer ${token}` } : {},
-      pathParameters: { familyId: 'family-1', recipeId: 'recipe-1' },
+      pathParameters: { familyId: 'family-1', recipeId: 'recipe-1', labelId: 'label-1' },
       queryStringParameters: query,
       body: body === undefined ? null : JSON.stringify(body),
     } as unknown as APIGatewayProxyEvent,
@@ -71,11 +93,15 @@ const ADMIN_ONLY: [string, string][] = [
   ['DELETE', `${BASE}/{recipeId}/share`],
   ['GET', `${BASE}/{recipeId}/shopping`],
   ['POST', `${BASE}/{recipeId}/shopping`],
+  ['POST', LABELS],
+  ['PUT', `${LABELS}/{labelId}`],
+  ['DELETE', `${LABELS}/{labelId}`],
 ];
 const MEMBERS: [string, string][] = [
   ['GET', BASE],
   ['GET', `${BASE}/{recipeId}`],
   ['POST', `${BASE}/{recipeId}/share`],
+  ['GET', LABELS],
 ];
 
 describe('recipe permissions', () => {
@@ -121,7 +147,19 @@ describe('recipe requests', () => {
         { name: 'Pepper', note: null, group: null, amounts: [] },
       ],
       steps: [{ heading: null, text: 'Mix' }],
+      categoryId: null,
+      tagIds: [],
     });
+  });
+
+  it('accepts one category and drops repeated tags', async () => {
+    const body = { ...recipeBody, categoryId: CATEGORY_ID, tagIds: [CATEGORY_ID, CATEGORY_ID] };
+    expect((await send('POST', BASE, body)).statusCode).toBe(201);
+    expect(RecipeService.create).toHaveBeenCalledWith(
+      'family-1',
+      'member-1',
+      expect.objectContaining({ categoryId: CATEGORY_ID, tagIds: [CATEGORY_ID] })
+    );
   });
 
   it.each([
@@ -164,6 +202,34 @@ describe('recipe requests', () => {
       (match) => `${match[2]} ${match[1]}`
     );
     expect(declared.sort()).toEqual([...ADMIN_ONLY, ...MEMBERS].map((r) => r.join(' ')).sort());
+  });
+});
+
+describe('recipe categories and tags', () => {
+  beforeEach(() => signInAs('admin'));
+
+  it('tidies the name before saving', async () => {
+    const response = await send('POST', LABELS, { kind: 'tag', name: '  one   pan ' });
+    expect(response.statusCode).toBe(201);
+    expect(RecipeLabelService.create).toHaveBeenCalledWith('family-1', 'tag', 'one pan');
+  });
+
+  it.each([
+    { kind: 'tag', name: ' ' },
+    { kind: 'tag', name: 'a'.repeat(51) },
+    { kind: 'store', name: 'a' },
+  ])('rejects %j', async (body) => {
+    expect((await send('POST', LABELS, body)).statusCode).toBe(400);
+  });
+
+  it.each([
+    [404, () => new RecipeLabelNotFoundError()],
+    [409, () => new RecipeLabelRejectedError('You already have a tag called Fast.')],
+  ])('returns %d when renaming fails', async (status, error) => {
+    (RecipeLabelService.rename as jest.Mock).mockRejectedValue(error());
+    const response = await send('PUT', `${LABELS}/{labelId}`, { name: 'Fast' });
+    expect(response.statusCode).toBe(status);
+    expect(JSON.parse(response.body).error.message).toEqual(expect.any(String));
   });
 });
 

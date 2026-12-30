@@ -2094,6 +2094,7 @@ Resources:
   ##########################################################################
 
   # /families/{familyId}/recipes - Recipes, sharing and adding to the shopping list
+  # /families/{familyId}/recipe-labels - Recipe categories and tags
   RecipeManagementFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -2184,6 +2185,38 @@ Resources:
             RestApiId: !Ref InventoryApi
             Path: /families/{familyId}/recipes/{recipeId}/shopping
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        ListRecipeLabelsApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipe-labels
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+        CreateRecipeLabelApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipe-labels
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        RenameRecipeLabelApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipe-labels/{labelId}
+            Method: PUT
+            Auth:
+              Authorizer: CognitoAuthorizer
+        DeleteRecipeLabelApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref InventoryApi
+            Path: /families/{familyId}/recipe-labels/{labelId}
+            Method: DELETE
             Auth:
               Authorizer: CognitoAuthorizer
 

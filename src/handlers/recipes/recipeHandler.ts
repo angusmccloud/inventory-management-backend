@@ -1,6 +1,6 @@
 /**
  * Recipe Handler
- * /families/{familyId}/recipes
+ * /families/{familyId}/recipes and /families/{familyId}/recipe-labels
  * Feature: 018-recipes
  */
 
@@ -26,8 +26,14 @@ import {
 import { handleWarmup, warmupResponse } from '../../lib/warmup';
 import { MemberModel } from '../../models/member';
 import { RecipeChangedError } from '../../models/recipe';
+import { RecipeLabelsChangedError } from '../../models/recipeLabel';
 import { ImportLimitError } from '../../models/recipeImportUsage';
 import { ImportUnavailableError, RecipeImportService } from '../../services/recipeImportService';
+import {
+  RecipeLabelNotFoundError,
+  RecipeLabelRejectedError,
+  RecipeLabelService,
+} from '../../services/recipeLabelService';
 import { RecipeNotFoundError, RecipeService } from '../../services/recipeService';
 import { RecipeShoppingService } from '../../services/recipeShoppingService';
 import {
@@ -37,6 +43,7 @@ import {
   UpdateRecipeSchema,
 } from '../../types/recipe';
 import { ImportRecipeSchema } from '../../types/recipeImport';
+import { CreateRecipeLabelSchema, RenameRecipeLabelSchema } from '../../types/recipeLabel';
 
 interface RouteRequest {
   event: APIGatewayProxyEvent;
@@ -62,8 +69,13 @@ const parseBody = (event: APIGatewayProxyEvent): unknown => {
 const recipeIdOf = (event: APIGatewayProxyEvent): string =>
   getPathParameter(event.pathParameters, 'recipeId');
 
+const labelIdOf = (event: APIGatewayProxyEvent): string =>
+  getPathParameter(event.pathParameters, 'labelId');
+
 const COLLECTION = '/families/{familyId}/recipes';
 const RECIPE = `${COLLECTION}/{recipeId}`;
+const LABELS = '/families/{familyId}/recipe-labels';
+const LABEL = `${LABELS}/{labelId}`;
 
 const ROUTES: Record<string, Route> = {
   [`GET ${COLLECTION}`]: {
@@ -131,6 +143,31 @@ const ROUTES: Record<string, Route> = {
       );
     },
   },
+  [`GET ${LABELS}`]: {
+    adminOnly: false,
+    run: async ({ familyId }) => okResponse(await RecipeLabelService.list(familyId)),
+  },
+  [`POST ${LABELS}`]: {
+    adminOnly: true,
+    run: async ({ event, familyId }) => {
+      const { kind, name } = CreateRecipeLabelSchema.parse(parseBody(event));
+      return createdResponse(await RecipeLabelService.create(familyId, kind, name));
+    },
+  },
+  [`PUT ${LABEL}`]: {
+    adminOnly: true,
+    run: async ({ event, familyId }) => {
+      const { name } = RenameRecipeLabelSchema.parse(parseBody(event));
+      return okResponse(await RecipeLabelService.rename(familyId, labelIdOf(event), name));
+    },
+  },
+  [`DELETE ${LABEL}`]: {
+    adminOnly: true,
+    run: async ({ event, familyId }) => {
+      await RecipeLabelService.delete(familyId, labelIdOf(event));
+      return noContentResponse();
+    },
+  },
 };
 
 /** Returns a 403 when the user may not use the route, or null when they may. */
@@ -196,6 +233,15 @@ export const handler = async (
     }
     if (error instanceof RecipeNotFoundError) {
       return notFoundResponse('Recipe');
+    }
+    if (error instanceof RecipeLabelNotFoundError) {
+      return notFoundResponse('Category or tag');
+    }
+    if (error instanceof RecipeLabelRejectedError) {
+      return conflictResponse(error.message);
+    }
+    if (error instanceof RecipeLabelsChangedError) {
+      return conflictResponse('Someone else is changing these too. Please try again.');
     }
     if (error instanceof RecipeChangedError) {
       return conflictResponse('This recipe was changed by someone else. Reload it and try again.');
